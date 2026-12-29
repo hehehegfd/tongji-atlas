@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+docs/data/YourTJ-Pulse-LICENSE.txt -text

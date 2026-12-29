@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#054984">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="四平路、嘉定、沪西、沪北和临港、张江两基地。按楼层查房间、教师、课题组、仪器与食堂，个人整理。">
+<meta name="format-detection" content="telephone=no">
+<title>同济校园地图 · 楼宇与师生服务指南</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%2302589d'/%3E%3Cpath d='M18 31C9 22 8 17 8 14a10 10 0 0 1 20 0c0 3-1 8-10 17Z' fill='white'/%3E%3Ccircle cx='18' cy='14' r='5' fill='%2302589d'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./assets/campus.css">
+</head>
+<body>
+<div id="boot"><div class="bootPin">同</div><h1>同济校园地图</h1><p>正在载入校园地图和楼宇名录…</p><noscript><p>当前环境未启用脚本，请使用下面的楼宇名录。</p></noscript><a href="./directory.html">查看免脚本版</a><p>若地图载入缓慢，可直接查阅各校区房间表。</p></div>
+<header id="top">
+<button class="logo" data-act="home" aria-label="同济大学校园地图首页"><span class="weblogo"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="24" cy="24" r="21.25"/><path d="M24 6v4m0 28v4M6 24h4m28 0h4M14 33l7-15 13-4-6 14Z"/><path d="M14 33l10-9-3-6Zm20-19L24 24l4 4Z" fill="white"/><circle cx="24" cy="24" r="2.8" fill="#074d8b"/></svg><span><strong>同济大学</strong><small>TONGJI UNIVERSITY</small></span></span><i></i><span class="logoText">校园地图<small>CAMPUS MAP</small></span></button>
+<nav id="nav" aria-label="主导航">
+<button data-act="explore" class="active" aria-current="page"><i data-icon="map"></i><span>地图<span class="wide">探索</span></span></button>
+<button data-act="index"><i data-icon="book"></i><span><span class="wide">校园</span>名录</span></button>
+<button data-act="fav"><i data-icon="star"></i><span><span class="wide">我的</span>收藏</span><b id="starCount"></b></button></nav>
+<button class="help staffOpen" data-act="people" aria-label="教师检索"><i data-icon="user"></i><span>查教师</span></button>
+<button class="help telOpen" data-act="phonebook" aria-label="常用电话"><i data-icon="tel"></i><span>常用电话</span></button>
+<button class="help" data-act="help" title="数据来源与使用说明" aria-label="数据来源与使用说明"><i data-icon="help"></i><span>使用说明</span></button>
+</header>
+<main id="main">
+<section id="map" aria-label="同济大学多校区互动地图">
+<div id="viewport" tabindex="0" role="region" aria-label="可拖动缩放的校园示意图。方向键平移，加减键缩放，数字零复位。">
+<div id="vector"><svg id="base" preserveAspectRatio="none" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div id="raster"><img alt="同济大学校方平面图" draggable="false" decoding="async"></div><div id="streets" aria-hidden="true"></div>
+<div id="pins"></div><div id="focusmarker"></div>
+</div>
+<div class="maptop">
+<div class="areas">
+<button id="district" class="float" data-act="district" aria-expanded="false" aria-controls="arealist"><i data-icon="pin"></i><span id="where">四平路校区</span><i data-icon="down"></i></button>
+<div class="float" id="arealist" hidden></div></div>
+<div class="float layer" aria-label="地图显示"><button data-act="switchNames" aria-pressed="false"><i data-icon="layers"></i>隐藏楼名</button><button data-act="mapLink">校方地图</button></div>
+</div>
+<div class="maptools">
+<button data-act="reset" class="float compass" title="回到校区中心" aria-label="回到校区中心">N<svg width="18" height="20" viewBox="0 0 18 20"><path fill="#bf393f" d="M9 0l6 11-6-2-6 2Z"/><path fill="#174577" d="M9 20l6-9-6 2-6-2Z"/></svg></button>
+<div class="float zoom"><button data-act="plus" aria-label="放大地图" title="放大 +"><i data-icon="plus"></i></button><button data-act="minus" aria-label="缩小地图" title="缩小 -"><i data-icon="minus"></i></button></div>
+<button class="float" data-act="allmap" title="查看全校区" aria-label="查看全校区"><i data-icon="fit"></i></button></div>
+<div id="legend" class="float" hidden></div><button class="legendBtn float" data-act="legend" aria-expanded="false" aria-controls="legend"><i data-icon="legend"></i>图例</button>
+<div id="measure"></div><div class="credit"><a id="osmCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap 贡献者</a><button data-act="dataInfo" id="attrib">个人整理</button></div>
+<div id="tip"></div></section>
+<aside id="panel" aria-label="地点检索与详情">
+<button id="pull" data-act="pull" aria-label="展开或收起信息"><i></i></button>
+<div id="find"><div class="search">
+<i data-icon="search"></i><input id="query" type="search" placeholder="查楼宇、教师、房号、课题组或仪器" aria-label="查楼宇、教师、房号、课题组或仪器" autocomplete="off" maxlength="80" spellcheck="false">
+<button aria-label="清除搜索" title="清除搜索" data-act="clear" hidden><i data-icon="x"></i></button><kbd>/</kbd>
+</div></div>
+<div id="content"></div>
+<footer id="sidefoot"></footer>
+</aside>
+<button id="showPanel" data-act="expand" class="float" title="折叠或展开侧栏" aria-label="折叠或展开侧栏"><i data-icon="left"></i></button>
+<button id="backmap" class="float" data-act="collapse"><i data-icon="map"></i>查看地图</button>
+<div id="directory" hidden></div>
+</main>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="importfile" accept=".json,application/json" hidden>
+<script defer src="./assets/places.js"></script>
+<script defer src="./assets/maps.js"></script>
+<script defer src="./assets/campus.js"></script>
+</body></html>

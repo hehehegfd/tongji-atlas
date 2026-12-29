@@ -1,0 +1,12 @@
+{
+  "name": "tongji-campus-atlas",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": {
+    "build": "node tools/build-ui.cjs && python tools/build.py",
+    "verify": "python tools/build.py --check"
+  },
+  "devDependencies": {
+    "typescript": "5.8.3"
+  }
+}
