@@ -23,22 +23,33 @@ def link(u,label,cls=''):
 def many(rows,sep=''):return sep.join(filter(None,rows))
 def unique(rows):return list(dict.fromkeys(rows))
 def address(p):return names.get(p['id'],p['name'])
-def rec_url(b,i):return '#'+b['id']+'/'+b['r'][i]['f']+'/'+str(i)
+def link_no(b,i):
+ # Keep fragment URLs stable when a published record is withdrawn.
+ for gap in b.get('retired',[]):
+  if i>=gap:i+=1
+ return str(i)
+def rec_url(b,i):return '#'+b['id']+'/'+b['r'][i]['f']+'/'+link_no(b,i)
 def qs(s):
  return '#site/'+s if s!='sp'else''
+from functools import lru_cache
+@lru_cache(maxsize=1)
+def revision_time(home):
+ return e(json.loads(read(home/'assets'/'places.js').strip().split('=',1)[1].rstrip(';'))['updatedAt'])
 def page(home,filename,title,screen,detail,back='',limit=''):
+ stamp=revision_time(home)
  rel='../'if '/'in filename else ''
  top=many('<span aria-current="page">'+t+'</span>' if name==detail else link(rel+name,t) for name,t in [('directory.html','楼宇名录'),('schools.html','院系'),('people.html','教师'),('services.html','办事与餐饮'),('credits.html','资料说明')])
  osm=link('https://www.openstreetmap.org/copyright','© OpenStreetMap 贡献者')+' · ODbL 1.0'
  html=f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>{e(title)} · 同济校园地图</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="author" content="hehehegfd">
 <meta name="theme-color" content="#01497e"><meta name="referrer" content="no-referrer"><meta name="format-detection" content="telephone=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:,"><link rel="stylesheet" href="{rel}assets/plain.css"></head>
 <body id="top"><header><div class="wrap"><a href="{rel}directory.html">{navlogo}同济校园地图</a><a href="{rel}index.html{back}">打开互动版 ↗</a></div></header>
 <div class="wrap"><main><nav aria-label="目录导航">{top}</nav>{screen}</main>
-<footer>同济校园地图 · 个人整理，非校方发布。{e(limit)}<br>{osm} · {link(rel+'credits.html','数据与使用说明')}</footer></div>
+<footer>同济校园地图 · 作者 hehehegfd · 非校方发布<br>更新于 <time datetime="{stamp}">{stamp[:16].replace("T"," ")}</time>（北京时间）{e(limit)}<br>{osm} · {link(rel+'credits.html','数据与使用说明')}</footer></div>
 <a class="up" href="#top">回顶部 ↑</a></body></html>'''
  write(home/filename,html)
 def fparts(f):
@@ -107,6 +118,13 @@ class Book:
   self.v=v=unpack('places','window.TJDB=');assert v['edition']=='web'
   self.art=unpack('maps','window.TJMAP=')
   self.places={b['id']:b for b in v['places']}
+  self.aliases={}
+  for b in v['places']:
+   for old,(target,floor,x)in b.get('moved',{}).items():
+    aid=b['id']+'-'+old.split('/')[1]
+    key=target+'-'+str(x)
+    if key!=aid and self.places[target]['site']==b['site']:
+     self.aliases.setdefault(key,[]).append(aid)
   self.byteam={r['t']:(b,i)for b in v['places']for i,r in enumerate(b['r'])if r['k']=='G'}
   self.people=[(p,None,0)for p in v['people']]+[(r,b,i)for b in v['places']for i,r in enumerate(b['r']) if r['k']=='T']
   self.names=defaultdict(list)
@@ -137,12 +155,14 @@ class Book:
   links=[]
   for team in r.get('groups',[]):
    if team in self.byteam:
-    dest,x=self.byteam[team];links.append(link(dest['site']+'.html#'+dest['id']+'-'+str(x),team))
+    dest,x=self.byteam[team];links.append(link(dest['site']+'.html#'+dest['id']+'-'+link_no(dest,x),team))
   for name,k,no,flag in r.get('at',[]):
    dest=self.places[k];x=next((j for j,v in enumerate(dest['r'])if v['t'].lower()==name.lower() and v['n']==no and v['k']=='T'),-1)
-   if x>=0:links.append(link(dest['site']+'.html#'+k+'-'+str(x),name+' · '+(address(dest)+' 'if k!=b['id']else'')+no+(' *'if flag else'')))
+   if x>=0:links.append(link(dest['site']+'.html#'+k+'-'+link_no(dest,x),name+' · '+(address(dest)+' 'if k!=b['id']else'')+no+(' *'if flag else'')))
   if links:line+='<div class="teams">'+many(links)+'</div>'
-  return f'<article class="entry" id="{b["id"]}-{i}"><aside>{e(r["n"])}<small>{kinds[r["k"]]}</small></aside><div class="body"><h4>{e(r["t"])}{stamp}</h4>{schedule(r)}{line}{self.refs(r["s"])}</div></article>'
+  key=b['id']+'-'+link_no(b,i)
+  aliases=''.join('<span id="'+e(alias)+'" aria-hidden="true"></span>'for alias in self.aliases.get(key,[]))
+  return f'<article class="entry" id="{key}"><aside>{aliases}{e(r["n"])}<small>{kinds[r["k"]]}</small></aside><div class="body"><h4>{e(r["t"])}{stamp}</h4>{schedule(r)}{line}{self.refs(r["s"])}</div></article>'
  def place(self,b):
   k=b['id'];s=b['site'];name=e(b['name']);r=b['r']
   at=link('map-'+s+'.html#m-'+k,'在图上查看','jump') if not b.get('offmap') else '<small>地图位置待定</small>'
@@ -227,7 +247,7 @@ class Book:
     src=link(self.v['refs'][p['s'][0]][1],'校方资料 ↗')
     if b:
      room=('辅楼 'if b['id']=='life'and p['f'].startswith('B') else '')+(p['n'] if p['n'] else '未列房号')+' · '+(self.v['sites'][b['site']]['name'] if not b.get('offmap')else'待定位')
-     dest=link('read/'+b['site']+'.html#'+b['id']+'-'+str(i),address(b)+' '+room)
+     dest=link('read/'+b['site']+'.html#'+b['id']+'-'+link_no(b,i),address(b)+' '+room)
      if p.get('tag')in ['多址','异址']:dest+=' *'
     else:dest='<small>'+e(p['n']or'房间待确认')+'</small>'
     tag=many([e(p['dept'].removeprefix(unit).strip(' ·')),e(p.get('role','')),e(p.get('aka',''))],' · ')
@@ -235,7 +255,7 @@ class Book:
     for title in p.get('groups',[]):
      if title not in self.byteam:continue
      loc,x=self.byteam[title]
-     teams.append(link('read/'+loc['site']+'.html#'+loc['id']+'-'+str(x),title))
+     teams.append(link('read/'+loc['site']+'.html#'+loc['id']+'-'+link_no(loc,x),title))
     tag+=('<div class="teams">'+many(teams)+'</div>'if teams else'')
     persons.append('<div class="person"><div class="name">'+e(p['t'])+'</div><div class="role">'+tag+'</div><div>'+dest+'<small>'+src+'</small></div></div>')
    rows.append('<section class="box" id="unit-'+str(j)+'"><div class="bar"><h2>'+e(unit)+'</h2>'+link('#list','回院系列表','jump')+'</div><div class="permalinks">'+str(len(persons))+' 条名录，含多处办公记录。不同来源有多址时以 * 标注。</div>'+many(persons)+'</section>')
@@ -258,7 +278,7 @@ class Book:
    contacts='<div class="phones">'+e(u.get('role')or'公共联络')+phones(u)+'</div>'if u.get('ph')else''
    for key,ix in u.get('desk',[]):
     b=self.places[key];r=b['r'][ix];label=address(b)+' '+r['n']+' · '+r['t']
-    people+=link('read/'+b['site']+'.html#'+key+'-'+str(ix),label)
+    people+=link('read/'+b['site']+'.html#'+key+'-'+link_no(b,ix),label)
    out.append('<section class="box" id="unit-'+str(i)+'"><div class="bar"><h2>'+e(h)+'</h2>'+link('#list','返回列表','jump')+'</div>'+desc+contacts+'<div class="permalinks">'+people+'</div><div class="lineup">'+many(cols)+'</div>'+self.refs(u['s'],'院系官网与依据')+'</section>')
   page(self.home,'schools.html','按院系找',top+many(out),'schools.html',limit=self.notes)
  def services(self):
@@ -272,7 +292,7 @@ class Book:
      for i,r in sorted(enumerate(b['r']),key=order):
       if not pred(b,r):continue
       tag=' · '.join(q for q in [address(b),fname(b,r['f'])if r['f']!='0' else '',r['n']]if q)
-      loc=link('read/'+s+'.html#'+b['id']+'-'+str(i),tag)
+      loc=link('read/'+s+'.html#'+b['id']+'-'+link_no(b,i),tag)
       detail=e(r.get('who',''))+schedule(r)+('<div class="phones">'+phones(r)+'</div>'if r.get('ph')else'')
       rows.append('<div class="person"><div class="name">'+e(r['t'])+'</div><div>'+loc+'</div><div>'+detail+'</div></div>')
     count+=len(rows)
@@ -280,10 +300,10 @@ class Book:
    t+='<section class="box" id="'+k+'"><h2>'+label+' <small>'+str(count)+' 条</small></h2>'+many(text)+'</section>'
   page(self.home,'services.html','办事与餐饮',t,'services.html',limit=self.notes)
  def credits(self):
-  t=intro('数据说明 · '+self.v['date'],'这份地图从哪里来','个人整理的查询工具，和同济大学官方发布的地图分开维护。请以学校最新公告、楼内标识和主管单位的回复为准。')
+  t=intro('数据说明 · '+self.v['date'],'这份地图从哪里来','作者 hehehegfd。本地图由个人整理，独立于同济大学官方地图。请以学校最新公告、楼内标识和主管单位的回复为准。')
   t+='''<section class="box"><h2>查房间时需要注意</h2>
  <p>教学、办公与开放服务来自学校和各院系公开网页、公开场地表及机构工作电话。房号首位或前两位常用来推算楼层。未分层表示来源没有写明楼层。会议、考试和采购记录仅说明曾经的用途。</p>
- <p>教师可能跨院、跨校区或在不同名录有多个办公地点。人员记录数含同名、多址和历史资料，不等于在岗人数。课题组成员的办公室不作为团队的固定地址，设备按平台登记，未明确的存放位置请询平台。</p>
+ <p>同一事项优先采用更新的校方通知。没有可比日期时，教师办公室按个人主页、办事地址按负责部门的业务页整理。部分教师有多个校区的办公地点。人员记录数含同名、多址和历史资料，不等于在岗人数。课题组成员的办公室不作为团队的固定地址，设备按平台登记，未明确的存放位置请询平台。</p>
  <p>不列个人手机、电子邮箱或住宿房间。收藏和补充信息保存在打开互动版的浏览器中，不会自动出现在公开名录。</p></section>'''
   t+='<section class="box"><h2>学校地图和公开资料</h2><p>每条房间信息下均可展开来源。资料涉及不同年份，最新位置仍需现场核对。</p><div class="refs">'+many(link(self.v['refs'][k][1],self.v['refs'][k][0])for k in ['campus','map','pic','jdmap','hxmap','hbmap','lgmap','zjmap','hotline'])+'</div></section>'
   t+='''<section class="box"><h2>地图数据与开放项目</h2>
@@ -291,7 +311,19 @@ class Book:
 <p>参考 <a href="https://github.com/WALKERKILLER/YourTJ-Pulse">YourTJ Pulse</a> 的公开地点资料进行同一 OSM 对象的版本对照。保留 <a href="data/YourTJ-Pulse-LICENSE.txt">MIT 许可与署名</a>。未使用该项目的导航代码。</p>
 <p>校区位置图按学校平面图和开放地理资料重新整理。详细程度分校区标注，合楼分区、校门、示意点不能用于实地测量，未覆盖实时施工或通行管制。张江基地仅按校方相对位置示意。</p></section>'''
   page(self.home,'credits.html','资料说明',t,'credits.html')
+ def geo_downloads(self):
+  s0=intro('数据下载 · WGS 84','地点与街道','地理数据包含校园建筑、合楼分区、校门以及街道。数据用于校园导览，示意点不可作为精确导航坐标。张江基地只保留平面图相对位置，不提供推算经纬度。')
+  lines=[]
+  for code,meta in self.v['sites'].items():
+   if code=='zj':continue
+   count=sum(not b.get('offmap') for b in self.rows[code])
+   txt=link('places-'+code+'.geojson','地图地点')+link('base-'+code+'.geojson','周边底图')+link('streets-'+code+'.json','路名与 OSM 编号')
+   lines.append('<section class="box"><h2>'+e(meta['name'])+'</h2><p>'+str(count)+' 个地点 · '+str(len(meta['roadNames']))+' 个路名</p><p>'+e(meta['note'])+'</p><div class="shortcuts">'+txt+'</div></section>')
+  s0+='<p class="tip">地点属性 base 说明精度。部分道路按校图和校方公告命名，原名或分段说明见属性 osm_name、label_source。部分楼栋从整体轮廓分区，示意多边形仅供选择。OSM 编号前缀 n、w、r 分别代表节点、路径和关系。</p>'+many(lines)
+  s0+='<p>底图取自 Geofabrik 上海街道和建筑快照，截至 2026 年 12 月 28 日。地理派生数据库采用 '+link('https://opendatacommons.org/licenses/odbl/1-0/','ODbL 1.0')+'。地点对照参考 YourTJ Pulse 项目的开放数据，保留 '+link('YourTJ-Pulse-LICENSE.txt','MIT 许可')+'。如使用公开平台的地图配额，请遵守各自政策。</p>'
+  page(self.home,'data/index.html','下载开放地理数据',s0,'')
  def run(self):
+  self.geo_downloads()
   write(self.home/'assets/plain.css',read(HERE/'plain.css'))
   self.home_page();self.teachers();self.schools();self.services();self.credits()
   for k,site in self.v['sites'].items():self.campus(k,site)

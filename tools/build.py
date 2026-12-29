@@ -25,6 +25,9 @@ def payload():
  check(d['edition']=='web' and d['schema']=='TongjiCampus-2' and 'user' not in d['refs'],'public edition only')
  check(set(art)==set(d['sites'])==set(plain2.sites),'campuses')
  check(all(set(x)=={'art'}and not re.search(r'<(?:image|script|foreignObject|html)\b|on\w+\s*=|javascript:',x['art'],re.I) for x in art.values()),'invalid map payload')
+ from datetime import datetime
+ stamp=datetime.fromisoformat(d['updatedAt'])
+ check(stamp.strftime('%z')=='+0800'and d['date']==f'{stamp.year} 年 {stamp.month} 月 {stamp.day} 日','data timestamp (Asia/Shanghai)')
  ids={};refs=d['refs']
  for key,(title,url)in refs.items():
   check(title and url.startswith(('https://','http://'))and '@'not in url and not re.search(r'[?&](?:token|key|password|session|access_token)=',url,re.I),key)
@@ -38,8 +41,17 @@ def payload():
   else:
    check(all(isinstance(b[t],(float,int)) for t in ['x','y']),bid)
    check('data-b="'+bid+'"' in art[b['site']]['art'],'missing footprint '+bid)
+  gaps=b.get('retired',[])
+  check(isinstance(gaps,list)and all(type(k)==int and 0<=k<len(b['r'])+len(gaps)for k in gaps)and gaps==sorted(set(gaps)),bid+' retired links')
   for r in b['r']:
    verify(r);check(r['k']in plain2.kinds and re.fullmatch(r'[A-Z]?-?\d{1,2}',r['f'])and r['t'] and isinstance(r['n'],str),bid)
+ for bid,b in ids.items():
+  for old,target in b.get('moved',{}).items():
+   check(re.fullmatch(r'[A-Z]?-?\d{1,2}/\d+',old)and len(target)==3,bid+' old link')
+   key,floor,n=target;source=int(old.split('/')[1])
+   check(source in b.get('retired',[])or (key==bid and source==n and old.split('/')[0]!=floor),bid+' redirect would mask a current link')
+   check(key in ids and type(n)==int and any(plain2.link_no(ids[key],i)==str(n)and row['f']==floor for i,row in enumerate(ids[key]['r'])),bid+' relocation')
+   check(floor+'/'+str(n)not in ids[key].get('moved',{}),bid+' chained relocation')
  for r in d['people']:verify(r)
  for row in d['schools']:
   verify(row);check(row['name'] and set(row['b'])<=set(ids),row['name'])
@@ -81,7 +93,7 @@ def verify_files(d,art,ids):
     else:
      b=ids[loc[0]]
      if len(loc)>1:check(any(r['f']==loc[1]for r in b['r']),f)
-     if len(loc)>2:check(b['r'][int(loc[2])]['f']==loc[1],f)
+     if len(loc)>2:check(any(plain2.link_no(b,j)==loc[2]and row['f']==loc[1]for j,row in enumerate(b['r'])),f)
    elif f:check(dst in doc and f in doc[dst].ids,rel.name+' → '+ref)
  for s in d['sites']:
   ET.parse(WEB/'maps'/(s+'.svg'))

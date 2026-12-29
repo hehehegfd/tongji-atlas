@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="author" content="hehehegfd">
 <meta name="theme-color" content="#054984">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
@@ -10,7 +11,7 @@
 <meta name="format-detection" content="telephone=no">
 <title>同济校园地图 · 楼宇与师生服务指南</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%2302589d'/%3E%3Cpath d='M18 31C9 22 8 17 8 14a10 10 0 0 1 20 0c0 3-1 8-10 17Z' fill='white'/%3E%3Ccircle cx='18' cy='14' r='5' fill='%2302589d'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="./assets/campus.css">
+<link rel="stylesheet" href="./assets/campus.css?v=20261229-3">
 </head>
 <body>
 <div id="boot"><div class="bootPin">同</div><h1>同济校园地图</h1><p>正在载入校园地图和楼宇名录…</p><noscript><p>当前环境未启用脚本，请使用下面的楼宇名录。</p></noscript><a href="./directory.html">查看免脚本版</a><p>若地图载入缓慢，可直接查阅各校区房间表。</p></div>
@@ -27,9 +28,11 @@
 <main id="main">
 <section id="map" aria-label="同济大学多校区互动地图">
 <div id="viewport" tabindex="0" role="region" aria-label="可拖动缩放的校园示意图。方向键平移，加减键缩放，数字零复位。">
+<div id="mapPlane">
 <div id="vector"><svg id="base" preserveAspectRatio="none" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg"></svg></div>
 <div id="raster"><img alt="同济大学校方平面图" draggable="false" decoding="async"></div><div id="streets" aria-hidden="true"></div>
 <div id="pins"></div><div id="focusmarker"></div>
+</div>
 </div>
 <div class="maptop">
 <div class="areas">
@@ -42,7 +45,7 @@
 <div class="float zoom"><button data-act="plus" aria-label="放大地图" title="放大 +"><i data-icon="plus"></i></button><button data-act="minus" aria-label="缩小地图" title="缩小 -"><i data-icon="minus"></i></button></div>
 <button class="float" data-act="allmap" title="查看全校区" aria-label="查看全校区"><i data-icon="fit"></i></button></div>
 <div id="legend" class="float" hidden></div><button class="legendBtn float" data-act="legend" aria-expanded="false" aria-controls="legend"><i data-icon="legend"></i>图例</button>
-<div id="measure"></div><div class="credit"><a id="osmCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap 贡献者</a><button data-act="dataInfo" id="attrib">个人整理</button></div>
+<div id="measure"></div><div class="credit"><a id="osmCredit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap 贡献者</a><button data-act="dataInfo" id="attrib" title="作者、数据来源与地图说明">作者 hehehegfd</button></div>
 <div id="tip"></div></section>
 <aside id="panel" aria-label="地点检索与详情">
 <button id="pull" data-act="pull" aria-label="展开或收起信息"><i></i></button>
@@ -60,7 +63,7 @@
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="importfile" accept=".json,application/json" hidden>
-<script defer src="./assets/places.js"></script>
+<script defer src="./assets/places.js?v=20261229-3"></script>
 <script defer src="./assets/maps.js"></script>
-<script defer src="./assets/campus.js"></script>
+<script defer src="./assets/campus.js?v=20261229-3"></script>
 </body></html>

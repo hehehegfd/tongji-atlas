@@ -538,7 +538,10 @@ function loadSite(site, force = false) {
             streets.append(tag);
             roadNodes.push({ label, x, y, degs, rank, tag });
         }
-    by('attrib').textContent = real ? '校方原图 © 同济大学' : site === 'zj' ? '校方图示意 · 个人整理' : '个人整理';
+    by('attrib').textContent = (real ? '原图 © 同济大学 · ' : site === 'zj' ? '校图示意 · ' : '') + '作者 hehehegfd';
+    by('attrib').dataset.time = ' · 更新 ' + db.updatedAt.slice(0, 16).replace('T', ' ');
+    by('attrib').title = by('attrib').textContent + by('attrib').dataset.time + '（北京时间） · 查看数据来源';
+    by('attrib').setAttribute('aria-label', by('attrib').title);
     by('osmCredit').hidden = real || site === 'zj';
     by('measure').hidden = real || site === 'zj';
     by('map').setAttribute('aria-label', meta.name + '互动地图');
@@ -618,7 +621,7 @@ function toB(b, keep = false) {
     const f = Math.min(view.w / 520, view.h / 385);
     view.s = limiter(keep ? Math.max(view.s, f * .85) : f, .62, 2.6);
     view.x = b.x;
-    view.y = b.y - (mobile() ? 20 : 27) / view.s;
+    view.y = b.y - (mobile() ? (view.h < 148 ? 8 : 20) : 27) / view.s;
     bounded();
     paint();
 }
@@ -713,15 +716,38 @@ function textWidth(s, font) {
     widthCache.set(k, w);
     return w;
 }
+// During a gesture keep roads, labels and footprints on the same compositor layer.
+// The SVG extends beyond the viewport so an ordinary pan needs no viewBox updates.
+const mapPlane = by('mapPlane');
+let painted = null;
+function movePlane() {
+    const a = painted;
+    if (!a || a.w !== view.w || a.h !== view.h || a.site !== view.site || a.layer !== view.layer)
+        return false;
+    const k = view.s / a.s, dx = (a.x - view.x) * view.s, dy = (a.y - view.y) * view.s;
+    if (k < .84 || k > 1.18 || Math.abs(dx) + Math.max(0, 1 - k) * a.w / 2 > a.pad * k - 2 ||
+        Math.abs(dy) + Math.max(0, 1 - k) * a.h / 2 > a.pad * k - 2)
+        return false;
+    const x = dx + (1 - k) * a.w / 2, y = dy + (1 - k) * a.h / 2;
+    mapPlane.style.transform = `translate3d(${x}px,${y}px,0) scale(${k})`;
+    return true;
+}
 function paint() {
     if (!view.w || !view.h)
         return;
     const { x, y, s, w, h } = view, real = state.layer === 'real', mob = mobile();
-    svg.setAttribute('viewBox', [x - w * .5 / s, y - h * .5 / s, w / s, h / s].join(' '));
+    const pad = Math.max(64, Math.min(132, Math.ceil(Math.min(w, h) * .28)));
+    if (!painted || painted.pad !== pad) {
+        svg.style.left = svg.style.top = -pad + 'px';
+        svg.style.width = svg.style.height = `calc(100% + ${pad * 2}px)`;
+    }
+    painted = { x, y, s, w, h, pad, site: view.site, layer: view.layer };
+    mapPlane.style.transform = '';
+    svg.setAttribute('viewBox', [x - (w / 2 + pad) / s, y - (h / 2 + pad) / s, (w + 2 * pad) / s, (h + 2 * pad) / s].join(' '));
     if (real)
         raster.style.transform = `translate(${w / 2 - x * s}px,${h / 2 - y * s}px) scale(${s})`;
     updateDistrict();
-    const occupied = [[0, 0, mob ? 135 : 190, mob ? 50 : 72], [w - (mob ? 155 : 216), 0, w, mob ? 50 : 72], [w - (mob ? 49 : 70), h - (mob ? 183 : 256), w, h], [0, h - (mob ? 52 : 78), mob ? 127 : 222, h], [w - (mob ? 173 : 220), h - 18, w, h]];
+    const occupied = [[0, 0, mob ? 135 : 190, mob ? 50 : 72], [w - (mob ? 155 : 216), 0, w, mob ? 50 : 72], [w - (mob ? 49 : 70), h - (mob ? 193 : 256), w, h], [0, h - (mob ? 62 : 78), mob ? 132 : 222, h], [w - (mob ? 204 : 239), h - (mob ? 35 : 20), w, h]];
     let active = get(state.building);
     if (active && !active.offmap) {
         let [a, b] = xy(active.x, active.y);
@@ -783,7 +809,12 @@ function paint() {
 }
 function requestPaint() {
     if (!frameID)
-        frameID = requestAnimationFrame(() => { frameID = 0; paint(); });
+        frameID = requestAnimationFrame(() => {
+            frameID = 0;
+            if (((drag === null || drag === void 0 ? void 0 : drag.moved) || pinch) && movePlane())
+                return;
+            paint();
+        });
 }
 function layoutMap() {
     const oldW = view.w, oldH = view.h;
@@ -841,95 +872,137 @@ function pop(el, trigger) {
     trigger.setAttribute('aria-expanded', String(open));
 }
 const pointers = new Map();
-let drag = null, pinch = null, cancelUntil = 0;
-function coords(e) {
-    const r = viewport.getBoundingClientRect();
+let drag = null, pinch = null, cancelUntil = 0, gestureRect = null;
+function coords(e, r = viewport.getBoundingClientRect()) {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 function twoPoints() {
     const [one, two] = Array.from(pointers.values());
     return { x: (one.x + two.x) / 2, y: (one.y + two.y) / 2, len: Math.max(4, Math.hypot(one.x - two.x, one.y - two.y)) };
 }
+function captureMapPointer(id) {
+    var _a;
+    // The browser implicitly captures a touch on the child it starts on. Keep that
+    // target for taps. Only transfer capture once we know it is a drag or pinch.
+    try {
+        (_a = viewport.setPointerCapture) === null || _a === void 0 ? void 0 : _a.call(viewport, id);
+    }
+    catch ( /* A released pointer may be gone already. */_b) { /* A released pointer may be gone already. */ }
+}
+function startMotion() {
+    viewport.classList.add('dragging');
+    hoverAt(null);
+    cancelUntil = Infinity;
+}
 viewport.addEventListener('pointerdown', e => {
     if (e.button !== 0)
         return;
+    if (pointers.has(e.pointerId))
+        finishGesture();
+    if (pointers.size >= 2)
+        return;
     closePop();
     tip.hidden = true;
-    const p = coords(e);
+    if (!pointers.size) {
+        gestureRect = viewport.getBoundingClientRect();
+        cancelUntil = 0;
+    }
+    const p = coords(e, gestureRect);
     pointers.set(e.pointerId, p);
     if (pointers.size === 2) {
         const t = twoPoints();
         pinch = Object.assign(Object.assign({}, t), { origin: inverse(t.x, t.y), s: view.s });
         drag = null;
-        for (let id of pointers.keys())
-            viewport.setPointerCapture(id);
-        cancelUntil = Infinity;
+        startMotion();
+        for (const id of pointers.keys())
+            captureMapPointer(id);
     }
-    else if (pointers.size === 1)
+    else
         drag = { p, x: view.x, y: view.y, moved: false };
 });
-viewport.addEventListener('pointermove', e => {
-    const p = coords(e);
-    if (pointers.has(e.pointerId)) {
-        pointers.set(e.pointerId, p);
-        if (pointers.size >= 2 && pinch) {
-            const t = twoPoints();
-            view.auto = '';
-            view.s = limiter(pinch.s * t.len / pinch.len, minZoom(), 5.5);
-            view.x = pinch.origin[0] - (t.x - view.w / 2) / view.s;
-            view.y = pinch.origin[1] - (t.y - view.h / 2) / view.s;
-            bounded();
-            requestPaint();
-            return;
-        }
-        if (drag) {
-            const dx = p.x - drag.p.x, dy = p.y - drag.p.y;
-            if (!drag.moved && Math.hypot(dx, dy) < 5)
-                return;
-            if (!drag.moved) {
-                drag.moved = true;
-                viewport.classList.add('dragging');
-                viewport.setPointerCapture(e.pointerId);
-                hoverAt(null);
-                cancelUntil = Infinity;
-            }
-            view.auto = '';
-            view.x = drag.x - dx / view.s;
-            view.y = drag.y - dy / view.s;
-            bounded();
-            requestPaint();
-        }
+function movePointer(e) {
+    if (!pointers.has(e.pointerId))
+        return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+        release(e);
         return;
     }
-    if (e.pointerType === 'touch')
+    const p = coords(e, gestureRect);
+    pointers.set(e.pointerId, p);
+    if (pinch && pointers.size === 2) {
+        const t = twoPoints();
+        view.auto = '';
+        view.s = limiter(pinch.s * t.len / pinch.len, minZoom(), 5.5);
+        view.x = pinch.origin[0] - (t.x - view.w / 2) / view.s;
+        view.y = pinch.origin[1] - (t.y - view.h / 2) / view.s;
+        bounded();
+        requestPaint();
+        return;
+    }
+    if (!drag)
+        return;
+    const dx = p.x - drag.p.x, dy = p.y - drag.p.y;
+    if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 5)
+            return;
+        drag.moved = true;
+        startMotion();
+        captureMapPointer(e.pointerId);
+    }
+    view.auto = '';
+    view.x = drag.x - dx / view.s;
+    view.y = drag.y - dy / view.s;
+    bounded();
+    requestPaint();
+}
+// Listen on the window for WebViews without reliable explicit capture. Ignore
+// pointers which started outside the map so lists keep native scrolling.
+window.addEventListener('pointermove', movePointer, { passive: true });
+viewport.addEventListener('pointermove', e => {
+    if (pointers.size || e.pointerType === 'touch')
         return;
     const hit = e.target.closest('[data-b],.label'), id = (hit === null || hit === void 0 ? void 0 : hit.dataset.b) || (hit === null || hit === void 0 ? void 0 : hit.dataset.id);
     hoverAt(id);
     const b = get(id), show = b && (state.layer === 'real' || labelNodes.get(id).hidden || labelNodes.get(id).classList.contains('dot'));
     tip.hidden = !show;
     if (show) {
+        const p = coords(e);
         tip.textContent = b.name;
         tip.style.left = Math.min(view.w - tip.offsetWidth - 8, p.x + 14) + 'px';
         tip.style.top = Math.max(8, p.y - 40) + 'px';
     }
 });
-function release(e) {
-    if (!pointers.has(e.pointerId))
-        return;
-    pointers.delete(e.pointerId);
-    if ((drag === null || drag === void 0 ? void 0 : drag.moved) || pinch)
-        cancelUntil = performance.now() + 90;
-    if (pointers.size === 1) {
-        drag = { p: Array.from(pointers.values())[0], x: view.x, y: view.y, moved: true };
-        pinch = null;
-    }
-    if (!pointers.size) {
-        drag = pinch = null;
-        viewport.classList.remove('dragging');
+function finishGesture() {
+    const moved = (drag === null || drag === void 0 ? void 0 : drag.moved) || pinch;
+    pointers.clear();
+    drag = pinch = gestureRect = null;
+    viewport.classList.remove('dragging');
+    if (moved) {
+        cancelUntil = performance.now() + 180;
+        // Resolve label collisions and reset the temporary transform once, on lift.
+        requestPaint();
     }
 }
-for (let event of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    window.addEventListener(event, release);
+function release(e) {
+    if (!pointers.delete(e.pointerId))
+        return;
+    if (!pointers.size) {
+        finishGesture();
+        return;
+    }
+    // Continue panning with the remaining finger, without moving the pinch centre.
+    drag = { p: pointers.values().next().value, x: view.x, y: view.y, moved: true };
+    pinch = null;
+}
+// Capture moves from the touched child to the viewport. A lostpointercapture
+// event can bubble, or arrive on WebKit after the next touch reuses the ID.
+// Only a real up/cancel (or the page losing focus) ends a tracked contact.
+for (const event of ['pointerup', 'pointercancel'])
+    window.addEventListener(event, release, { capture: true, passive: true });
+window.addEventListener('blur', finishGesture);
+window.addEventListener('pagehide', finishGesture);
+document.addEventListener('visibilitychange', () => { if (document.hidden)
+    finishGesture(); });
 viewport.addEventListener('pointerleave', () => { tip.hidden = true; hoverAt(null); });
 viewport.addEventListener('wheel', e => {
     e.preventDefault();
@@ -945,7 +1018,8 @@ viewport.addEventListener('dblclick', e => {
     zoomAt(p.x, p.y, 1.65);
 });
 viewport.addEventListener('click', e => {
-    if (performance.now() < cancelUntil) {
+    if (e.detail && performance.now() < cancelUntil) {
+        e.preventDefault();
         e.stopPropagation();
         return;
     }
@@ -1106,12 +1180,11 @@ function staffLinks(b, r) {
             if (group)
                 html += links(team, group.id, '', false, 'G');
         }
-        for (const u of all)
-            if (u !== b) {
-                const alt = u.r.find(t => t.k === 'T' && norm(t.t) === key && t.dept === r.dept);
-                if (alt)
+        for (const u of all) {
+            for (const alt of u.r)
+                if (alt !== r && alt.k === 'T' && norm(alt.t) === key && alt.dept === r.dept)
                     html += links(alt.t, u.id, alt.n, false);
-            }
+        }
     }
     return html ? '<div class="groupMembers">' + html + '</div>' : '';
 }
@@ -1128,7 +1201,7 @@ function staffSuggest(q, res) {
     const z = parseScope(q), tok = norm(z.q);
     if (tok.length < 2 || z.site || state.scope && state.scope !== '*')
         return '';
-    const hit = personIndex.filter(v => !v.b && (v.key === tok || v.key.startsWith(tok) || v.r.aka && norm(v.r.aka) === tok || tok.length > 2 && v.py.includes(tok)));
+    const hit = personIndex.filter(v => !v.b && (v.key === tok || v.key.startsWith(tok) || v.r.n && norm(v.r.n).includes(tok) || v.r.aka && norm(v.r.aka) === tok || tok.length > 2 && v.py.includes(tok)));
     if (!hit.length || res.length > 3 && !hit.some(t => t.key === tok))
         return '';
     const name = hit.length === 1 ? hit[0].r.t + ' · ' + hit[0].dept : hit.length + ' 条教师名录';
@@ -1697,10 +1770,25 @@ function quickCat(c) {
         setSheet('large');
     renderPanel(true);
 }
+// A removed record must not make existing shared links point to its neighbour.
+function routeNumber(b, index) {
+    for (const gap of b.retired || [])
+        if (index >= gap)
+            index++;
+    return index;
+}
+function routeEntry(b, value) {
+    if (!/^\d+$/.test(value !== null && value !== void 0 ? value : ''))
+        return null;
+    const id = Number(value), gaps = b.retired || [];
+    if (gaps.includes(id))
+        return null;
+    return records(b)[id - gaps.filter(index => index < id).length] || null;
+}
 function syncLocation() {
     if (state.noSync)
         return;
-    const hash = state.building ? '#' + state.building + (state.floor !== '*' ? '/' + state.floor : '') + (state.highlight ? '/' + records(get(state.building)).indexOf(state.highlight) : '') : (state.site === 'sp' ? '' : '#site/' + state.site);
+    const hash = state.building ? '#' + state.building + (state.floor !== '*' ? '/' + state.floor : '') + (state.highlight ? '/' + routeNumber(get(state.building), records(get(state.building)).indexOf(state.highlight)) : '') : (state.site === 'sp' ? '' : '#site/' + state.site);
     if (location.hash === hash)
         return;
     try {
@@ -1718,9 +1806,19 @@ function openRoute() {
     const b = get(id);
     if (!b)
         return;
-    const rr = records(b);
+    // Follow an explicit relocation once. Removed people have no forwarding target.
+    const target = (_a = b.moved) === null || _a === void 0 ? void 0 : _a[f + '/' + idx];
+    if (target) {
+        const [key, floor, number] = target, dest = get(key), row = dest && routeEntry(dest, number);
+        if (row && row.f === floor) {
+            showPlace(key, row, 'route', [], true);
+            syncLocation();
+            return;
+        }
+    }
+    const rr = records(b), entry = routeEntry(b, idx);
     state.noSync = true;
-    showPlace(id, ((_a = rr[+idx]) === null || _a === void 0 ? void 0 : _a.f) === f && idx !== undefined ? rr[+idx] : null, 'route', [], true);
+    showPlace(id, entry && entry.f === f ? entry : null, 'route', [], true);
     if (rr.some(e => e.f === f) && !state.highlight) {
         state.wing = wing(f);
         state.floor = f;
@@ -1877,8 +1975,12 @@ function detailSources(index) {
     modal(e ? '条目来源' : '地点资料', `<h3>${esc(e ? [address(b, e, true), e.t].join(' · ') : b.name)}</h3>${(e === null || e === void 0 ? void 0 : e.tag) ? '<p>信息类型 · ' + esc(marks[e.tag] || e.tag) + '</p>' : ''}
  <p>${e ? '房间号中的楼层按常规编号整理，具体位置和开放安排以相应单位为准。' : '楼名和位置参考校方平面图，以下链接也包括该地点的详情资料。'}打开原网页需要联网。有些院系页面可能要求校园网或统一身份登录。</p>${sourceLinks(keys)}<div class="modalActions">${button('dataInfo', '整理说明', 'lite')}${button('dismiss', '完成', 'primary')}</div>`);
 }
+function revisionStamp() {
+    const time = esc(db.updatedAt || '');
+    return time ? `<span class="atlasStamp">更新于 <time datetime="${time}">${time.slice(0, 16).replace('T', ' ')}</time>（北京时间）</span>` : '';
+}
 function help() {
-    modal('使用说明', `<div class="guide"><div>${icon('search', 22)}<section><h3>按楼名、教师、房间或服务找地点</h3><p>点「院系」可按学院找相关楼宇和人员。搜索支持拼音首字母、部门、仪器名称和房间号。点击匹配条目会直接进入楼层。</p>${chips()}${plainHelp()}</section></div>
+    modal('使用说明', `<p class="authorLine">同济校园地图　·　作者 <strong>hehehegfd</strong>　·　非官方<br>${revisionStamp()}</p><div class="guide"><div>${icon('search', 22)}<section><h3>按楼名、教师、房间或服务找地点</h3><p>点「院系」可按学院找相关楼宇和人员。搜索支持拼音首字母、部门、仪器名称和房间号。点击匹配条目会直接进入楼层。</p>${chips()}${plainHelp()}</section></div>
  <div>${icon('map', 22)}<section><h3>查看地图</h3><p>拖动地图，用滚轮或双指缩放。左上角切换校区与片区，右上角可查看校方地图。搜索框默认检索全校，例“嘉定教务”。点楼名或建筑查看详情，用「周边」找附近的校门、地铁、餐饮和自习地点。手机上拖动面板上沿调整高度。</p>
  <p class="shortcut"><kbd>/</kbd> 搜索　<kbd>+</kbd> <kbd>−</kbd> 缩放　<kbd>0</kbd> 主区　<kbd>Esc</kbd> 返回</p></section></div>
  <div>${icon('layers', 22)}<section><h3>看楼内信息</h3><p>选择「楼层一览」查看整栋楼的分布，或在校园名录中按类型筛选。名录中点「按条目」可直接对照房间、仪器和联系人。「来源」列出公开依据，活动记录不能保证房间的日常用途。</p></section></div>
@@ -1887,10 +1989,10 @@ function help() {
 }
 function dataInfo() {
     const n = new Set(Object.values(db.refs).map(v => v[1]).filter(Boolean)).size;
-    modal('数据与来源', `<h3>同济校园地图 · 非官方</h3><p>整理于 ${esc(db.date)}。共 ${drawn.length} 处地图位置和 ${all.length - drawn.length} 处文字地址，${counts.records} 条地点详情，${db.people.length} 条未落图名录或补充地址。链接按地址去重后共 ${n} 个。</p>
+    modal('数据与来源', `<h3>同济校园地图 · 非官方</h3><p>作者 <strong>hehehegfd</strong><br>${revisionStamp()}</p><p>共 ${drawn.length} 处地图位置和 ${all.length - drawn.length} 处文字地址，${counts.records} 条地点详情，${db.people.length} 条未落图名录或补充地址。链接按地址去重后共 ${n} 个。</p>
  <h3>${sites[state.site].name} · 位置依据</h3><p>${esc(sites[state.site].note)} 位置标签可打开建筑的具体来源。楼座、楼内位置与餐饮营业状态请以现场为准。</p>
  <h3>版权与许可</h3><p>© <a class="plainLink" target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap 贡献者</a>，地理数据采用 ODbL 1.0。底图取自 Geofabrik 上海区域 2026-12-28 数据。通过 YourTJ Pulse 地点文件核对 78 个相同 OSM 要素，项目采用 MIT 许可。校区分布、楼名和院系信息参考同济大学公示资料。${isLocal ? '校名、标志与校方平面图权利归原权利人，供个人核对。' : '<a class="plainLink" href="./credits.html">项目与数据许可</a>'}</p>
- <h3>如何看房间和仪器</h3><p>楼层来自学校表格或按房号归类。未列楼层表示查到其他信息，无法确定物理楼层。课题组的人员地点仅代表各自办公室。仪器为公开目录和预约项目，一台设备可能有多项服务。“平台目录”和“联络地点”只确认所属单位。带有“活动记录”“历史地址”或“地址有分歧”的地点请事先确认。</p>${plainHelp()}
+ <h3>地址怎样更新</h3><p>同一事项有多个门牌时，优先采用较新的校方通知。没有可比日期时，教师看本人主页的办公室栏，办事看负责部门的业务页。多校区办公、实验室和通信地址分开列出。更新时间指地图版本，实际办公安排请以所在单位为准。</p><h3>如何看房间和仪器</h3><p>楼层来自学校表格或按房号归类。未列楼层表示查到其他信息，无法确定物理楼层。课题组的人员地点仅代表各自办公室。仪器为公开目录和预约项目，一台设备可能有多项服务。“平台目录”和“联络地点”只确认所属单位。带有“活动记录”“历史地址”或“地址有分歧”的地点请事先确认。</p>${plainHelp()}
  <h3>常用资料</h3>${sourceLinks(['campus', 'map', 'hotline', 'osm', 'ytj', 'cc', 'cdept', 'time', 'food', 'chemlab', 'am', 'lib', 'hall', 'wifi', 'gate'])}
  <div class="modalActions">${button('allRefs', '全部来源', 'lite')}${button('dbExport', icon('download', 15) + '导出公开目录', 'lite')}${button('dismiss', '关闭', 'primary')}</div>`, true);
 }
@@ -1973,8 +2075,23 @@ function stamp() {
     return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join('');
 }
 function publicExport() {
-    const meta = Object.assign(Object.assign({}, db), { places: db.places.map(b => (Object.assign(Object.assign(Object.assign({}, b), (b.mapxy ? { x: b.mapxy[0], y: b.mapxy[1] } : {})), { r: b.r.filter(e => !e.s.includes('user')) }))), refs: Object.fromEntries(Object.entries(db.refs).filter(([k]) => k !== 'user')), zones, types, notes: '同济校园地图个人整理。x、y 为分校区导览图坐标。若有 ll，其顺序为 WGS84 经度、纬度。地理数据 © OpenStreetMap contributors（ODbL 1.0）。f 为楼座与楼层，0 为未注明。n 为房号或位置，k 为类型，t 为标题，d 为说明，s 为来源编号。' });
-    download('同济校园公开目录_' + stamp() + '_v2.json', meta);
+    const meta = Object.assign(Object.assign({}, db), { places: db.places.map(b => (Object.assign(Object.assign(Object.assign({}, b), (b.mapxy ? { x: b.mapxy[0], y: b.mapxy[1] } : {})), { r: b.r.filter(e => !e.s.includes('user')) }))), refs: Object.fromEntries(Object.entries(db.refs).filter(([k]) => k !== 'user')), zones, types, notes: '同济校园地图，作者 hehehegfd。x、y 为分校区导览图坐标。若有 ll，其顺序为 WGS84 经度、纬度。地理数据 © OpenStreetMap contributors（ODbL 1.0）。f 为楼座与楼层，0 为未注明。n 为房号或位置，k 为类型，t 为标题，d 为说明，s 为来源编号。' });
+    // The offline edition includes private context. Strip it without shifting public desk links.
+    if (isLocal) {
+        const offsets = new Map(db.places.map(b => [b.id, b.r.filter(e => e.s.includes('user')).length]));
+        meta.schools = db.schools.map(row => row.desk ? Object.assign(Object.assign({}, row), { desk: row.desk.map(([id, i]) => [id, i - offsets.get(id)]) }) : row);
+        for (const b of meta.places) {
+            const shift = offsets.get(b.id);
+            if (b.retired)
+                b.retired = b.retired.map(n => n - shift);
+            if (b.moved)
+                b.moved = Object.fromEntries(Object.entries(b.moved).map(([key, [id, f, n]]) => {
+                    const [oldFloor, old] = key.split('/');
+                    return [oldFloor + '/' + (Number(old) - shift), [id, f, n - offsets.get(id)]];
+                }));
+        }
+    }
+    download('同济校园公开目录_' + stamp() + '_v3.json', meta);
 }
 by('importfile').addEventListener('change', async (e) => {
     const file = e.target.files[0];

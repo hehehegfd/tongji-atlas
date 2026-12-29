@@ -48,7 +48,7 @@ function loadSite(site,force=false){
   const tag=document.createElement('span');tag.textContent=label;tag.className='roadLbl r'+rank;tag.hidden=true;streets.append(tag);
   roadNodes.push({label,x,y,degs,rank,tag});
  }
- by('attrib').textContent=real?'校方原图 © 同济大学':site==='zj'?'校方图示意 · 个人整理':'个人整理';
+ by('attrib').textContent=(real?'原图 © 同济大学 · ':site==='zj'?'校图示意 · ':'')+'作者 hehehegfd'; by('attrib').dataset.time=' · 更新 '+db.updatedAt.slice(0,16).replace('T',' '); by('attrib').title=by('attrib').textContent+by('attrib').dataset.time+'（北京时间） · 查看数据来源'; by('attrib').setAttribute('aria-label',by('attrib').title);
  by('osmCredit').hidden=real||site==='zj';
  by('measure').hidden=real||site==='zj';
  by('map').setAttribute('aria-label',meta.name+'互动地图');
@@ -101,7 +101,7 @@ function toB(b,keep=false){
  viewRead();view.auto='';state.district=b.z;
  const f=Math.min(view.w/520,view.h/385);
  view.s=limiter(keep?Math.max(view.s,f*.85):f,.62,2.6);
- view.x=b.x;view.y=b.y-(mobile()?20:27)/view.s;
+ view.x=b.x;view.y=b.y-(mobile()?(view.h<148?8:20):27)/view.s;
  bounded();paint();
 }
 function fitHits(res){
@@ -164,13 +164,34 @@ function textWidth(s,font){
  ctx.font='600 '+font+'px "Microsoft YaHei","PingFang SC",sans-serif';
  const w=Math.ceil(ctx.measureText(s).width);widthCache.set(k,w);return w;
 }
+// During a gesture keep roads, labels and footprints on the same compositor layer.
+// The SVG extends beyond the viewport so an ordinary pan needs no viewBox updates.
+const mapPlane=by('mapPlane');
+let painted=null;
+function movePlane(){
+ const a=painted;
+ if(!a||a.w!==view.w||a.h!==view.h||a.site!==view.site||a.layer!==view.layer)return false;
+ const k=view.s/a.s,dx=(a.x-view.x)*view.s,dy=(a.y-view.y)*view.s;
+ if(k<.84||k>1.18||Math.abs(dx)+Math.max(0,1-k)*a.w/2>a.pad*k-2||
+    Math.abs(dy)+Math.max(0,1-k)*a.h/2>a.pad*k-2)return false;
+ const x=dx+(1-k)*a.w/2,y=dy+(1-k)*a.h/2;
+ mapPlane.style.transform=`translate3d(${x}px,${y}px,0) scale(${k})`;
+ return true;
+}
 function paint(){
  if(!view.w||!view.h)return;
  const {x,y,s,w,h}=view,real=state.layer==='real',mob=mobile();
- svg.setAttribute('viewBox',[x-w*.5/s,y-h*.5/s,w/s,h/s].join(' '));
+ const pad=Math.max(64,Math.min(132,Math.ceil(Math.min(w,h)*.28)));
+ if(!painted||painted.pad!==pad){
+  svg.style.left=svg.style.top=-pad+'px';
+  svg.style.width=svg.style.height=`calc(100% + ${pad*2}px)`;
+ }
+ painted={x,y,s,w,h,pad,site:view.site,layer:view.layer};
+ mapPlane.style.transform='';
+ svg.setAttribute('viewBox',[x-(w/2+pad)/s,y-(h/2+pad)/s,(w+2*pad)/s,(h+2*pad)/s].join(' '));
  if(real)raster.style.transform=`translate(${w/2-x*s}px,${h/2-y*s}px) scale(${s})`;
  updateDistrict();
- const occupied=[[0,0,mob?135:190,mob?50:72],[w-(mob?155:216),0,w,mob?50:72],[w-(mob?49:70),h-(mob?183:256),w,h],[0,h-(mob?52:78),mob?127:222,h],[w-(mob?173:220),h-18,w,h]];
+ const occupied=[[0,0,mob?135:190,mob?50:72],[w-(mob?155:216),0,w,mob?50:72],[w-(mob?49:70),h-(mob?193:256),w,h],[0,h-(mob?62:78),mob?132:222,h],[w-(mob?204:239),h-(mob?35:20),w,h]];
  let active=get(state.building);
  if(active&&!active.offmap){
   let [a,b]=xy(active.x,active.y);
@@ -215,7 +236,11 @@ function paint(){
  drawRoads(occupied,w,h,s,mob);
 }
 function requestPaint(){
- if(!frameID)frameID=requestAnimationFrame(()=>{frameID=0;paint()});
+ if(!frameID)frameID=requestAnimationFrame(()=>{
+  frameID=0;
+  if((drag?.moved||pinch)&&movePlane())return;
+  paint();
+ });
 }
 function layoutMap(){
  const oldW=view.w,oldH=view.h;viewRead();if(!view.w||!view.h)return;
@@ -250,59 +275,93 @@ function pop(el,trigger){
 }
 
 const pointers=new Map();
-let drag=null,pinch=null,cancelUntil=0;
-function coords(e){
- const r=viewport.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};
+let drag=null,pinch=null,cancelUntil=0,gestureRect=null;
+function coords(e,r=viewport.getBoundingClientRect()){
+ return {x:e.clientX-r.left,y:e.clientY-r.top};
 }
 function twoPoints(){
  const [one,two]=Array.from(pointers.values());
  return {x:(one.x+two.x)/2,y:(one.y+two.y)/2,len:Math.max(4,Math.hypot(one.x-two.x,one.y-two.y))};
 }
+function captureMapPointer(id){
+ // The browser implicitly captures a touch on the child it starts on. Keep that
+ // target for taps. Only transfer capture once we know it is a drag or pinch.
+ try{viewport.setPointerCapture?.(id)}catch{/* A released pointer may be gone already. */}
+}
+function startMotion(){
+ viewport.classList.add('dragging');hoverAt(null);cancelUntil=Infinity;
+}
 viewport.addEventListener('pointerdown',e=>{
  if(e.button!==0)return;
+ if(pointers.has(e.pointerId))finishGesture();
+ if(pointers.size>=2)return;
  closePop();tip.hidden=true;
- const p=coords(e);pointers.set(e.pointerId,p);
+ if(!pointers.size){
+  gestureRect=viewport.getBoundingClientRect();cancelUntil=0;
+ }
+ const p=coords(e,gestureRect);pointers.set(e.pointerId,p);
  if(pointers.size===2){
   const t=twoPoints();pinch={...t,origin:inverse(t.x,t.y),s:view.s};drag=null;
-  for(let id of pointers.keys())viewport.setPointerCapture(id);cancelUntil=Infinity;
- }else if(pointers.size===1)drag={p,x:view.x,y:view.y,moved:false};
+  startMotion();
+  for(const id of pointers.keys())captureMapPointer(id);
+ }else drag={p,x:view.x,y:view.y,moved:false};
 });
-viewport.addEventListener('pointermove',e=>{
- const p=coords(e);
- if(pointers.has(e.pointerId)){
-  pointers.set(e.pointerId,p);
-  if(pointers.size>=2&&pinch){
-   const t=twoPoints();view.auto='';
-   view.s=limiter(pinch.s*t.len/pinch.len,minZoom(),5.5);
-   view.x=pinch.origin[0]-(t.x-view.w/2)/view.s;
-   view.y=pinch.origin[1]-(t.y-view.h/2)/view.s;
-   bounded();requestPaint();return;
-  }
-  if(drag){
-   const dx=p.x-drag.p.x,dy=p.y-drag.p.y;
-   if(!drag.moved&&Math.hypot(dx,dy)<5)return;
-   if(!drag.moved){drag.moved=true;viewport.classList.add('dragging');viewport.setPointerCapture(e.pointerId);hoverAt(null);cancelUntil=Infinity}
-   view.auto='';view.x=drag.x-dx/view.s;view.y=drag.y-dy/view.s;bounded();requestPaint();
-  }
-  return;
+function movePointer(e){
+ if(!pointers.has(e.pointerId))return;
+ if(e.pointerType==='mouse'&&e.buttons===0){release(e);return}
+ const p=coords(e,gestureRect);pointers.set(e.pointerId,p);
+ if(pinch&&pointers.size===2){
+  const t=twoPoints();view.auto='';
+  view.s=limiter(pinch.s*t.len/pinch.len,minZoom(),5.5);
+  view.x=pinch.origin[0]-(t.x-view.w/2)/view.s;
+  view.y=pinch.origin[1]-(t.y-view.h/2)/view.s;
+  bounded();requestPaint();return;
  }
- if(e.pointerType==='touch')return;
+ if(!drag)return;
+ const dx=p.x-drag.p.x,dy=p.y-drag.p.y;
+ if(!drag.moved){
+  if(Math.hypot(dx,dy)<5)return;
+  drag.moved=true;startMotion();captureMapPointer(e.pointerId);
+ }
+ view.auto='';view.x=drag.x-dx/view.s;view.y=drag.y-dy/view.s;bounded();requestPaint();
+}
+// Listen on the window for WebViews without reliable explicit capture. Ignore
+// pointers which started outside the map so lists keep native scrolling.
+window.addEventListener('pointermove',movePointer,{passive:true});
+viewport.addEventListener('pointermove',e=>{
+ if(pointers.size||e.pointerType==='touch')return;
  const hit=e.target.closest('[data-b],.label'),id=hit?.dataset.b||hit?.dataset.id;
  hoverAt(id);
  const b=get(id),show=b&&(state.layer==='real'||labelNodes.get(id).hidden||labelNodes.get(id).classList.contains('dot'));
  tip.hidden=!show;
  if(show){
+  const p=coords(e);
   tip.textContent=b.name;tip.style.left=Math.min(view.w-tip.offsetWidth-8,p.x+14)+'px';tip.style.top=Math.max(8,p.y-40)+'px';
  }
 });
-function release(e){
- if(!pointers.has(e.pointerId))return;
- pointers.delete(e.pointerId);
- if(drag?.moved||pinch)cancelUntil=performance.now()+90;
- if(pointers.size===1){drag={p:Array.from(pointers.values())[0],x:view.x,y:view.y,moved:true};pinch=null}
- if(!pointers.size){drag=pinch=null;viewport.classList.remove('dragging')}
+function finishGesture(){
+ const moved=drag?.moved||pinch;
+ pointers.clear();drag=pinch=gestureRect=null;
+ viewport.classList.remove('dragging');
+ if(moved){
+  cancelUntil=performance.now()+180;
+  // Resolve label collisions and reset the temporary transform once, on lift.
+  requestPaint();
+ }
 }
-for(let event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,release);
+function release(e){
+ if(!pointers.delete(e.pointerId))return;
+ if(!pointers.size){finishGesture();return}
+ // Continue panning with the remaining finger, without moving the pinch centre.
+ drag={p:pointers.values().next().value,x:view.x,y:view.y,moved:true};pinch=null;
+}
+// Capture moves from the touched child to the viewport. A lostpointercapture
+// event can bubble, or arrive on WebKit after the next touch reuses the ID.
+// Only a real up/cancel (or the page losing focus) ends a tracked contact.
+for(const event of ['pointerup','pointercancel'])window.addEventListener(event,release,{capture:true,passive:true});
+window.addEventListener('blur',finishGesture);
+window.addEventListener('pagehide',finishGesture);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)finishGesture()});
 viewport.addEventListener('pointerleave',()=>{tip.hidden=true;hoverAt(null)});
 viewport.addEventListener('wheel',e=>{
  e.preventDefault();let p=coords(e);tip.hidden=true;closePop();
@@ -313,7 +372,7 @@ viewport.addEventListener('dblclick',e=>{
  const p=coords(e);zoomAt(p.x,p.y,1.65);
 });
 viewport.addEventListener('click',e=>{
- if(performance.now()<cancelUntil){e.stopPropagation();return}
+ if(e.detail&&performance.now()<cancelUntil){e.preventDefault();e.stopPropagation();return}
  const foot=e.target.closest('[data-b]');
  if(foot){e.stopPropagation();showPlace(foot.dataset.b,null,'map');return}
  if(!e.target.closest('button')){

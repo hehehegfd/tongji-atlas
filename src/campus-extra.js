@@ -58,9 +58,9 @@ function staffLinks(b,r){
    const group=all.find(u=>u.r.some(e=>e.k==='G'&&e.t===team));
    if(group)html+=links(team,group.id,'',false,'G');
   }
-  for(const u of all)if(u!==b){
-   const alt=u.r.find(t=>t.k==='T'&&norm(t.t)===key&&t.dept===r.dept);
-   if(alt)html+=links(alt.t,u.id,alt.n,false);
+  for(const u of all){
+   for(const alt of u.r)if(alt!==r&&alt.k==='T'&&norm(alt.t)===key&&alt.dept===r.dept)
+    html+=links(alt.t,u.id,alt.n,false);
   }
  }
  return html?'<div class="groupMembers">'+html+'</div>':'';
@@ -77,7 +77,7 @@ function personList(q,dep='',located=false){
 function staffSuggest(q,res){
  const z=parseScope(q),tok=norm(z.q);
  if(tok.length<2||z.site||state.scope&&state.scope!=='*')return '';
- const hit=personIndex.filter(v=>!v.b&&(v.key===tok||v.key.startsWith(tok)||v.r.aka&&norm(v.r.aka)===tok||tok.length>2&&v.py.includes(tok)));
+ const hit=personIndex.filter(v=>!v.b&&(v.key===tok||v.key.startsWith(tok)||v.r.n&&norm(v.r.n).includes(tok)||v.r.aka&&norm(v.r.aka)===tok||tok.length>2&&v.py.includes(tok)));
  if(!hit.length||res.length>3&&!hit.some(t=>t.key===tok))return '';
  const name=hit.length===1?hit[0].r.t+' · '+hit[0].dept:hit.length+' 条教师名录';
  return button('people',icon('user',16)+esc(name)+' · 地址未落图'+icon('right',15),'dialSuggest','data-term="'+esc(z.q)+'"');

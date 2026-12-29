@@ -265,9 +265,20 @@ function displaySearch(){
 function quickCat(c){
  headPage('explore');state.cat=c;if(mobile())setSheet('large');renderPanel(true);
 }
+// A removed record must not make existing shared links point to its neighbour.
+function routeNumber(b,index){
+ for(const gap of b.retired||[])if(index>=gap)index++;
+ return index;
+}
+function routeEntry(b,value){
+ if(!/^\d+$/.test(value??''))return null;
+ const id=Number(value),gaps=b.retired||[];
+ if(gaps.includes(id))return null;
+ return records(b)[id-gaps.filter(index=>index<id).length]||null;
+}
 function syncLocation(){
  if(state.noSync)return;
- const hash=state.building?'#'+state.building+(state.floor!=='*'?'/'+state.floor:'')+(state.highlight?'/' + records(get(state.building)).indexOf(state.highlight):''):(state.site==='sp'?'':'#site/'+state.site);
+ const hash=state.building?'#'+state.building+(state.floor!=='*'?'/'+state.floor:'')+(state.highlight?'/' + routeNumber(get(state.building),records(get(state.building)).indexOf(state.highlight)):''):(state.site==='sp'?'':'#site/'+state.site);
  if(location.hash===hash)return;
  try{history.replaceState(null,'',location.href.split('#')[0]+hash)}catch{}
 }
@@ -275,8 +286,18 @@ function openRoute(){
  const [id,f,idx]=location.hash.slice(1).split('/');
  if(id==='site'&&sites[f]){changeSite(f);return}
  const b=get(id);if(!b)return;
- const rr=records(b);state.noSync=true;
- showPlace(id,rr[+idx]?.f===f&&idx!==undefined?rr[+idx]:null,'route',[],true);
+ // Follow an explicit relocation once. Removed people have no forwarding target.
+ const target=b.moved?.[f+'/'+idx];
+ if(target){
+  const [key,floor,number]=target,dest=get(key),row=dest&&routeEntry(dest,number);
+  if(row&&row.f===floor){
+   showPlace(key,row,'route',[],true);
+   syncLocation();
+   return;
+  }
+ }
+ const rr=records(b),entry=routeEntry(b,idx);state.noSync=true;
+ showPlace(id,entry&&entry.f===f?entry:null,'route',[],true);
  if(rr.some(e=>e.f===f)&&!state.highlight){state.wing=wing(f);state.floor=f;renderPanel()}
  state.noSync=false;
 }

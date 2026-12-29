@@ -29,7 +29,11 @@ a:hover{text-decoration:underline}
 #main.closed{--edge:0px}
 #map{position:absolute;inset:0 0 0 var(--edge);overflow:hidden;background:#ebefed;isolation:isolate}
 #viewport,#vector,#base,#raster,#pins{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
-#viewport{cursor:grab;touch-action:none;user-select:none}
+#viewport{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:contain}
+#mapPlane{position:absolute;inset:0;transform-origin:0 0;touch-action:none}
+#mapPlane #vector,#mapPlane #raster{overflow:visible}
+#mapPlane #base,#mapPlane #pins,#mapPlane button{touch-action:none}
+#viewport.dragging #mapPlane{will-change:transform}
 #viewport.dragging,#viewport.dragging *{cursor:grabbing!important}
 #vector{z-index:1}
 #base{display:block;contain:strict}
